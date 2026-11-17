@@ -1,6 +1,5 @@
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { createDatabaseMcpServer } from "./database_server.js";
-import z from "zod";
 
 const client = new Client({ name: "question-api", version: "1.0.0" });
 let connectPromise: Promise<void> | undefined;
@@ -25,7 +24,7 @@ export async function askDatabaseThroughMcp(question: string): Promise<unknown[]
     const message = result.content.find((part) => part.type === "text");
     throw new Error(message?.type === "text" ? message.text : "MCP database request failed.");
   }
-
+  
   const textResult = result.content.find((part) => part.type === "text");
   if (textResult?.type !== "text") {
     throw new Error("MCP database server returned no results.");

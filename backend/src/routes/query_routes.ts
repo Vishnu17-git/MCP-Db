@@ -18,7 +18,6 @@ function publicErrorMessage(error: unknown): string {
     cause?: { code?: string };
   };
   const status = details.status ?? details.statusCode;
-
   if (
     details.message === "fetch failed" ||
     details.cause?.code === "EACCES" ||
