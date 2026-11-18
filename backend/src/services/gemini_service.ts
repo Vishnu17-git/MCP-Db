@@ -1,5 +1,6 @@
 ﻿import { GoogleGenAI } from "@google/genai";
 import { env } from "../config/env.js";
+import { expandQuestionWithTypesense } from "./typesense_service.js";
 
 const gemini = new GoogleGenAI({
   apiKey: env.geminiApiKey,
@@ -14,9 +15,14 @@ export type DatabaseQueryPlan =
   | { relevant: true; sql: string };
 
 export async function questionToQueryPlan(question: string): Promise<DatabaseQueryPlan> {
+  const expandedQuestion = await expandQuestionWithTypesense(question);
+  if (expandedQuestion !== question) {
+    console.log("Typesense-expanded question:", expandedQuestion);
+  }
+
   const response = await gemini.models.generateContent({
     model: env.geminiModel,
-    contents: question,
+    contents: `Use this Typesense-expanded question as the canonical wording for query generation:\n${expandedQuestion}`,
     config: {
       temperature: 0,
       responseMimeType: "application/json",
@@ -41,11 +47,11 @@ Relationships:
 Rules:
 - Generate exactly one read-only SELECT statement using only these tables and columns in this database.
 - Join tables only when needed to answer the question, using the relationships above.
-- Never invent tables or columns; quote the users column "2FA" or "2FA_method" when used.
+- For company-name searches or text search .name with case-insensitive pattern matching using ILIKE. For a requested name or phrase such as "Good Year Tyre", use a contains pattern such as companies.name ILIKE '%Good Year Tyre%' so capitalization differences still match. Apply the same ILIKE approach to other text columns when the user is searching for a partial text value, unless they explicitly ask for an exact match.
+- quote the users column "2FA" or "2FA_method" when used.
 - Do not include a semicolon, SQL comments, markdown, or explanatory text in sql.
 - Do not add a LIMIT unless the user asks for one.
 - Do not expose password_digest, reset tokens, confirmation tokens, or other authentication secrets strictly.
--Dont use EXTRACT as it is not available in DB.Perform calculation if asked.use group by only if needed.dont use grup by with your own functions or date functions.dont use columns that are not mentioned above.
 `,
     },
   });

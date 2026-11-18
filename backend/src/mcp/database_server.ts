@@ -11,7 +11,7 @@ export function createDatabaseMcpServer(): McpServer {
     {
       description: "Answer questions about the users, transactions, and companies tables in the Mcp_pg database using a Gemini-generated read-only PostgreSQL query.",
       inputSchema: z.object({
-        question: z.string().min(1).max(1000).describe("A question about users, transactions, or user amounts"),
+        question: z.string().min(1).max(1000).describe("A question about users, transactions, or companies"),
       }),
     },
     async ({ question }) => {
