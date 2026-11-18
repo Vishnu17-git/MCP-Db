@@ -79,6 +79,10 @@ queryRouter.post("/", async (request: Request, response: Response) => {
     response.json({ rows });
   } catch (error) {
     console.error("Query request failed:", error);
+    if (error instanceof Error && error.message === "Irrelevant question") {
+      response.status(400).json({ error: "Irrelevant question" });
+      return;
+    }
     response.status(500).json({
       error: publicErrorMessage(error),
     });

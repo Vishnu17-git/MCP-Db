@@ -21,5 +21,4 @@ export const env = {
   geminiApiKey: required("GEMINI_API_KEY"),
   geminiModel: process.env.GEMINI_MODEL?.trim() || "gemini-3.8-flash",
   databaseUrl: required("DATABASE_URL"),
-  secondDatabaseUrl: required("DATABASE_URL2"),
 };

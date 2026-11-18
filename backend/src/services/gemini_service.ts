@@ -1,4 +1,4 @@
-import { GoogleGenAI } from "@google/genai";
+﻿import { GoogleGenAI } from "@google/genai";
 import { env } from "../config/env.js";
 
 const gemini = new GoogleGenAI({
@@ -9,11 +9,9 @@ const gemini = new GoogleGenAI({
   },
 });
 
-export type DatabaseQueryPlan = {
-  usersSql: string;
-  userAmountsSql: string | null;
-  matchAmounts: boolean;
-};
+export type DatabaseQueryPlan =
+  | { relevant: false; sql: null }
+  | { relevant: true; sql: string };
 
 export async function questionToQueryPlan(question: string): Promise<DatabaseQueryPlan> {
   const response = await gemini.models.generateContent({
@@ -21,26 +19,33 @@ export async function questionToQueryPlan(question: string): Promise<DatabaseQue
     contents: question,
     config: {
       temperature: 0,
+      responseMimeType: "application/json",
       systemInstruction: `
-Create a query plan for a natural-language question. Return only valid JSON with exactly these properties:
-{"usersSql":"...","userAmountsSql":null,"matchAmounts":false}
+You convert questions into PostgreSQL queries for database named Mcp_pg.
+Return only JSON in exactly one of these forms:
+{"relevant":false,"sql":null}
+{"relevant":true,"sql":"SELECT ..."}
 
-Database 1 schema:
-- users(id, name, email)
-- transactions(id, user_id, amount, status)
+The question is relevant only if it asks about data in the users, transactions, or companies tables below. For any unrelated question, return {"relevant":false,"sql":null}.
 
-Database 2 schema:
-- user_amounts(user_id, amount)
-- user_amounts.user_id matches users.id, but these are separate databases and cannot be joined in SQL.
+Tables and columns:
+- users(id, email, password_digest, username, primary_phone, reset_password_token, reset_password_sent_at, allow_password_change, confirmation_token, confirmed_at, confirmation_sent_at, unconfirmed_email, created_at, updated_at, default_company_id, status, title, email_confirmed, first_name, last_name, phone_country_code, fintech_id, middle_name, dob, kyc_status, last_login_date, last_login_ip, last_login_device, person_id, step, page_name, onboarding_status, gender, email_otp_verified, email_otp_verified_date_time, person_type, is_ems_user, "2FA", "2FA_method", no_of_login_attempts, user_account_access_type, user_account_type, azure_id, is_default_company, show_to_organization, dark_theme, keycloak_id, country_code, is_password_set)
+- transactions(id, user_id, company_id, sender_account_id, receiver_account_id, beneficiary_id, tranx_account_id, transfer_mode, payment_id, ourparty_account_number, ourparty_account_name, counterparty_account_number, counterparty_account_name, status, currency, transaction_type, amount, transaction_account_fee, remaining_balance, description, transaction_date, transaction_id, inserted_date, posting_date, transaction_filing_no, recipient_currency, transaction_ref_no, payment_category, purpose_code, beneficiary_name, purpose_code_description, credit_value_date, credit_exec_date, notes, payment_event_status, beneficiary_bank_identifier, beneficiary_bank_name, beneficiary_bank_address_1, beneficiary_bank_address_2, beneficiary_bank_address_3, beneficiary_bank_country_code, correspondent_bic, synced, failed_reason, failure_code, updated_from, source_system, created_at, updated_at, created_by, updated_by, beneficiary_payment_id, transaction_type_code, notification_type_code, payment_type_code, user_payment_reference, account_reservation_id, transfer_id, lulu_transaction_ref_number, lulu_state, lulu_sub_state, ruya_transaction_id, ruya_transaction_type, ruya_transaction_status, lmb_transaction_ref_number, sender_fx_rate, receiver_fx_rate, commission_fee, tax_fee, bill_of_lading, total_payin_amount, is_refunded, account_transaction_id, generate_payment_id, ruya_transaction_ref_number, transaction_category, display_amount)
+- companies(id, name, created_at, updated_at, parent_id, registration_no, address, office_no, gst_no, tan_no, series, city_id, pincode, primary_contact_name, primary_email, primary_phone, data, enabled, mo_id, customer_id, outlet_id, other_id1, other_id2, city, state, country, auto_currency_enabled, kyb_completed, is_active, fiscal_year, currency_id, primary_contact_email, reject_reason, time_zone_id, country_isd_code, time_format, custom_price_plan, fintech_id, trade_license, kyc_id, created_by_staff_id, maintenance_mode, masking_timeout, mohre_id, mohre_emirate_id, ecrn, executive_access_status, issuing_authority, classification, business_plan, is_existing)
+
+Relationships:
+- users.default_company_id references companies.id
+- transactions.company_id references companies.id
+- transactions.user_id references users.id
 
 Rules:
-- usersSql must be one SELECT query using only Database 1 tables, and return the user ID as user_id (users.id AS user_id or transactions.user_id AS user_id).
-- If the question mentions user_amounts or applies any condition to its amount, userAmountsSql must be one SELECT query against Database 2 that returns user_id and amount and applies the requested amount conditions. Otherwise set it to null.
-- Set matchAmounts true when the question asks for users selected by a user_amounts condition, such as "users whose user amount is greater than 40". This means the backend returns only users whose ID appears in the rows from userAmountsSql. Set it false when amounts are only supplementary information for all requested users.
-- Never join across databases. The backend matches results by user_id.
-- Use only the listed tables and columns. Do not modify data.
-- Return all rows needed to answer the question; do not add a limit unless the user requests one.
-- Do not include SQL comments, markdown, or explanatory text.
+- Generate exactly one read-only SELECT statement using only these tables and columns in this database.
+- Join tables only when needed to answer the question, using the relationships above.
+- Never invent tables or columns; quote the users column "2FA" or "2FA_method" when used.
+- Do not include a semicolon, SQL comments, markdown, or explanatory text in sql.
+- Do not add a LIMIT unless the user asks for one.
+- Do not expose password_digest, reset tokens, confirmation tokens, or other authentication secrets strictly.
+-Dont use EXTRACT as it is not available in DB.Perform calculation if asked.use group by only if needed.dont use grup by with your own functions or date functions.dont use columns that are not mentioned above.
 `,
     },
   });
@@ -55,6 +60,7 @@ Rules:
     .replace(/^```(?:json)?\s*/i, "")
     .replace(/\s*```$/, "")
     .trim();
+
   let plan: DatabaseQueryPlan;
   try {
     plan = JSON.parse(result) as DatabaseQueryPlan;
@@ -62,19 +68,15 @@ Rules:
     throw new Error("The model did not return a valid query plan.");
   }
 
-  if (
-    typeof plan.usersSql !== "string" ||
-    !(typeof plan.userAmountsSql === "string" || plan.userAmountsSql === null) ||
-    typeof plan.matchAmounts !== "boolean"
-  ) {
+  if (plan.relevant === false && plan.sql === null) {
+    return plan;
+  }
+  if (plan.relevant !== true || typeof plan.sql !== "string") {
     throw new Error("The model returned an incomplete query plan.");
   }
 
-  validateSelect(plan.usersSql);
-  if (plan.userAmountsSql !== null) validateSelect(plan.userAmountsSql);
-  if (plan.matchAmounts && plan.userAmountsSql === null) {
-    throw new Error("The query plan requires user amounts but has no amounts query.");
-  }
+  validateSelect(plan.sql);
+  console.log("Gemini generated SQL:", plan.sql);
   return plan;
 }
 

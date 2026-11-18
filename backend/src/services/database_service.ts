@@ -4,16 +4,9 @@ import { env } from "../config/env.js";
 const pool = new Pool({
   connectionString: env.databaseUrl,
 });
-const secondPool = new Pool({
-  connectionString: env.secondDatabaseUrl,
-});
 
 export async function runReadOnlyQuery(sql: string) {
   return runQuery(pool, sql);
-}
-
-export async function runSecondDatabaseReadOnlyQuery(sql: string) {
-  return runQuery(secondPool, sql);
 }
 
 async function runQuery(

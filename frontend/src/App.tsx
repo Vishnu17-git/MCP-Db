@@ -8,12 +8,14 @@ function App() {
   const [rows, setRows] = useState<Row[]>([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [hasSearched, setHasSearched] = useState(false);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setLoading(true);
     setError("");
     setRows([]);
+    setHasSearched(false);
 
     try {
       const response = await fetch("/api/query", {
@@ -22,8 +24,11 @@ function App() {
         body: JSON.stringify({ question }),
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error ?? `Request failed (${response.status}).`);
+      if (!response.ok) {
+        throw new Error(data.error ?? `Request failed (${response.status}).`);
+      }
       setRows(data.rows ?? []);
+      setHasSearched(true);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "The request failed.");
     } finally {
@@ -33,17 +38,9 @@ function App() {
 
   const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))];
 
-  function display(value: unknown, column: string): string {
+  function display(value: unknown): string {
     if (value == null) return "";
     if (Array.isArray(value)) {
-      if (column === "user_amounts") {
-        const amounts = value.map((item) =>
-          item && typeof item === "object" && "amount" in item
-            ? String((item as Row).amount)
-            : String(item),
-        );
-        return amounts.length > 0 ? amounts.join(", ") : "—";
-      }
       return value
         .map((item) => item && typeof item === "object"
           ? Object.values(item as Row).join(" · ")
@@ -55,7 +52,6 @@ function App() {
   }
 
   function heading(column: string): string {
-    if (column === "user_amounts") return "User Amount";
     return column.replaceAll("_", " ");
   }
 
@@ -83,14 +79,16 @@ function App() {
             <tbody>
               {rows.map((row, index) => (
                 <tr key={index}>
-                  {columns.map((column) => <td key={column}>{display(row[column], column)}</td>)}
+                  {columns.map((column) => <td key={column}>{display(row[column])}</td>)}
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
-      {!loading && !error && rows.length === 0 && question && <p>No rows found.</p>}
+      {!loading && !error && hasSearched && rows.length === 0 && (
+        <p className="error">No data was found for that query. Try a different question.</p>
+      )}
     </main>
   );
 }
