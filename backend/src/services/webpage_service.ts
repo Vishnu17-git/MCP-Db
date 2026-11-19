@@ -1,39 +1,10 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
-import { McpServer } from "@modelcontextprotocol/server";
-import { z } from "zod";
-import { answerFromWebpage } from "../services/openrouter_service.js";
 
 const MAX_PAGE_BYTES = 2_000_000;
 const MAX_PAGE_TEXT = 20_000;
 const MAX_REDIRECTS = 3;
 const CONFIGURED_WEB_SEARCH_URL = "https://lmb.purpleplumfi.com/api/corporate/payments/getRates?currencyCode=GBP&countryCode=GB";
-
-export function createWebSearchMcpServer(): McpServer {
-  const server = new McpServer({ name: "web-page-search", version: "1.0.0" });
-  registerWebSearchTool(server);
-  return server;
-}
-
-export function registerWebSearchTool(server: McpServer): void {
-  server.registerTool(
-    "search_configured_webpage",
-    {
-      description: "Answer a question using the configured public web source.",
-      inputSchema: z.object({ question: z.string().min(1).max(1000) }),
-    },
-    async ({ question }) => {
-      const page = await fetchConfiguredWebpage();
-      const answer = await answerFromWebpage(question.trim(), page);
-      return {
-        content: [{
-          type: "text",
-          text: JSON.stringify({ answer, sourceUrl: page.url, pageTitle: page.title }),
-        }],
-      };
-    },
-  );
-}
 
 export async function fetchConfiguredWebpage(): Promise<{ url: string; title: string; text: string }> {
   return fetchWebpage(CONFIGURED_WEB_SEARCH_URL);

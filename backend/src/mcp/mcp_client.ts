@@ -12,35 +12,10 @@ async function connect(): Promise<void> {
   await client.connect(clientTransport);
 }
 
-export async function askDatabaseThroughMcp(question: string): Promise<unknown[]> {
-  connectPromise ??= connect();
-  await connectPromise;
-
-  const result = await client.callTool({
-    name: "ask_database",
-    arguments: { question },
-  });
-
-  if (result.isError) {
-    const message = result.content.find((part) => part.type === "text");
-    throw new Error(message?.type === "text" ? message.text : "MCP database request failed.");
-  }
-  
-  const textResult = result.content.find((part) => part.type === "text");
-  if (textResult?.type !== "text") {
-    throw new Error("MCP database server returned no results.");
-  }
-  
-  const rows: unknown = JSON.parse(textResult.text);
-  if (!Array.isArray(rows)) {
-    throw new Error("MCP database server returned invalid query results.");
-  }
-  return rows;
-}
-
 export type OverallQueryResult = {
   answer: string;
   normalizedText: string;
+  databaseRows?: unknown[];
 };
 
 export async function askDatabaseAndWebThroughMcp(question: string): Promise<OverallQueryResult> {
@@ -57,7 +32,7 @@ export async function askDatabaseAndWebThroughMcp(question: string): Promise<Ove
   }
 
   try {
-    const parsed = JSON.parse(textResult.text) as { answer?: unknown; normalizedText?: unknown };
+    const parsed = JSON.parse(textResult.text) as { answer?: unknown; normalizedText?: unknown; databaseRows?: unknown };
     if (parsed && typeof parsed.answer === "string") {
       return {
         answer: parsed.answer,
@@ -65,6 +40,7 @@ export async function askDatabaseAndWebThroughMcp(question: string): Promise<Ove
           typeof parsed.normalizedText === "string"
             ? parsed.normalizedText
             : normalizeText(parsed.answer),
+        ...(Array.isArray(parsed.databaseRows) ? { databaseRows: parsed.databaseRows } : {}),
       };
     }
   } catch {
@@ -76,32 +52,3 @@ export async function askDatabaseAndWebThroughMcp(question: string): Promise<Ove
   };
 }
 
-export type WebSearchAnswer = { answer: string; sourceUrl: string; pageTitle: string };
-
-export async function searchConfiguredWebpageThroughMcp(question: string): Promise<WebSearchAnswer> {
-  connectPromise ??= connect();
-  await connectPromise;
-
-  const result = await client.callTool({
-    name: "search_configured_webpage",
-    arguments: { question },
-  });
-  const textResult = result.content.find((part) => part.type === "text");
-  if (result.isError || textResult?.type !== "text") {
-    throw new Error(textResult?.type === "text" ? textResult.text : "Web search MCP returned no answer.");
-  }
-
-  try {
-    const answer = JSON.parse(textResult.text) as WebSearchAnswer;
-    if (
-      typeof answer.answer !== "string" ||
-      typeof answer.sourceUrl !== "string" ||
-      typeof answer.pageTitle !== "string"
-    ) {
-      throw new Error("invalid search response");
-    }
-    return answer;
-  } catch {
-    throw new Error("Web search MCP returned an invalid answer.");
-  }
-}

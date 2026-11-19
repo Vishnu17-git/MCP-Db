@@ -4,6 +4,21 @@ import { clearSearchHistory, getSearchHistory, saveSearchHistory } from "../serv
 
 export const queryRouter = Router();
 
+function formatDatabaseRows(rows: unknown[]): string {
+  if (rows.length === 0) return "The query returned no rows.";
+  if (rows.every((row) => row && typeof row === "object" && !Array.isArray(row))) {
+    const records = rows as Record<string, unknown>[];
+    const columns = [...new Set(records.flatMap((row) => Object.keys(row)))];
+    const cell = (value: unknown) => String(value ?? "—").replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
+    return [
+      `| ${columns.join(" | ")} |`,
+      `| ${columns.map(() => "---").join(" | ")} |`,
+      ...records.map((row) => `| ${columns.map((column) => cell(row[column])).join(" | ")} |`),
+    ].join("\n");
+  }
+  return rows.map((row) => typeof row === "string" ? row : JSON.stringify(row)).join("\n");
+}
+
 queryRouter.get("/history", async (_request: Request, response: Response) => {
   try {
     const savedHistory = await getSearchHistory();
@@ -13,10 +28,24 @@ queryRouter.get("/history", async (_request: Request, response: Response) => {
         : entry.response && typeof entry.response === "object"
           ? entry.response
           : {};
+      const responseFields = savedResponse as Record<string, unknown>;
+      const legacyRows = Array.isArray(responseFields.rows) ? responseFields.rows : undefined;
+      const savedAnswer = typeof responseFields.answer === "string" && responseFields.answer.trim()
+        ? responseFields.answer
+        : legacyRows
+          ? formatDatabaseRows(legacyRows)
+          : typeof responseFields.result === "string"
+            ? responseFields.result
+            : "";
       return {
         id: entry.id,
         question: entry.question,
         ...savedResponse,
+        answer: savedAnswer,
+        ...(legacyRows ? { databaseRows: legacyRows } : {}),
+        normalizedText: typeof responseFields.normalizedText === "string" && responseFields.normalizedText.trim()
+          ? responseFields.normalizedText
+          : savedAnswer,
         createdAt: entry.createdAt,
       };
     });
@@ -108,8 +137,8 @@ queryRouter.post("/", async (request: Request, response: Response) => {
   }
 
   try {
-    const { answer, normalizedText } = await askDatabaseAndWebThroughMcp(question.trim());
-    const resultBody = { answer, normalizedText };
+    const { answer, normalizedText, databaseRows } = await askDatabaseAndWebThroughMcp(question.trim());
+    const resultBody = { answer, normalizedText, ...(databaseRows ? { databaseRows } : {}) };
 
     try {
       const savedEntry = await saveSearchHistory(question.trim(), resultBody);
