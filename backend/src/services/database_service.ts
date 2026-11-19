@@ -5,6 +5,50 @@ const pool = new Pool({
   connectionString: env.databaseUrl,
 });
 
+export type SearchHistoryItem = {
+  [key: string]: unknown;
+  id: string;
+  question: string;
+  response: unknown;
+  createdAt: Date | string;
+};
+
+export async function initializeSearchHistory(): Promise<void> {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS public.ask_data_query_history (
+      id BIGSERIAL PRIMARY KEY,
+      question TEXT NOT NULL,
+      response JSONB NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+}
+
+export async function saveSearchHistory(question: string, responseBody: unknown): Promise<SearchHistoryItem> {
+  const result = await pool.query<SearchHistoryItem>(
+    `INSERT INTO public.ask_data_query_history (question, response)
+     VALUES ($1, $2::jsonb)
+     RETURNING id::text AS id, question, response, created_at AS "createdAt"`,
+    [question, JSON.stringify(responseBody)],
+  );
+  return result.rows[0];
+}
+
+export async function getSearchHistory(limit = 20): Promise<SearchHistoryItem[]> {
+  const result = await pool.query<SearchHistoryItem>(
+    `SELECT id::text AS id, question, response, created_at AS "createdAt"
+     FROM public.ask_data_query_history
+     ORDER BY created_at DESC, id DESC
+     LIMIT $1`,
+    [limit],
+  );
+  return result.rows;
+}
+
+export async function clearSearchHistory(): Promise<void> {
+  await pool.query("DELETE FROM public.ask_data_query_history");
+}
+
 export async function runReadOnlyQuery(sql: string) {
   return runQuery(pool, sql);
 }

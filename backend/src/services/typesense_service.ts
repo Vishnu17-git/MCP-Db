@@ -15,22 +15,27 @@ let cacheExpiresAt = 0;
 export async function expandQuestionWithTypesense(question: string): Promise<string> {
   const apiKey = env.typesenseApiKey;
   if (!apiKey) {
-    throw new Error("Typesense API key is missing.");
+    return question;
   }
 
-  const rules = await getSynonymRules(apiKey);
-  if (rules.size === 0) return question;
+  try {
+    const rules = await getSynonymRules(apiKey);
+    if (rules.size === 0) return question;
 
-  const aliases = [...rules.keys()].sort((left, right) => right.length - left.length);
-  const pattern = new RegExp(
-    `(^|[^\\p{L}\\p{N}_])(${aliases.map(escapeRegExp).join("|")})(?=$|[^\\p{L}\\p{N}_])`,
-    "giu",
-  );
+    const aliases = [...rules.keys()].sort((left, right) => right.length - left.length);
+    const pattern = new RegExp(
+      `(^|[^\\p{L}\\p{N}_])(${aliases.map(escapeRegExp).join("|")})(?=$|[^\\p{L}\\p{N}_])`,
+      "giu",
+    );
 
-  return question.replace(pattern, (_match, prefix: string, term: string) => {
-    const replacement = rules.get(term.toLocaleLowerCase());
-    return `${prefix}${replacement ? preserveCase(term, replacement) : term}`;
-  });
+    return question.replace(pattern, (_match, prefix: string, term: string) => {
+      const replacement = rules.get(term.toLocaleLowerCase());
+      return `${prefix}${replacement ? preserveCase(term, replacement) : term}`;
+    });
+  } catch (error) {
+    console.warn("Typesense synonym expansion unavailable, using original question:", error instanceof Error ? error.message : error);
+    return question;
+  }
 }
 
 async function getSynonymRules(apiKey: string): Promise<Map<string, string>> {

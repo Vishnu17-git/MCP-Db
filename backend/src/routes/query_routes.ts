@@ -1,7 +1,41 @@
 import { Router, type Request, type Response } from "express";
-import { askDatabaseThroughMcp } from "../mcp/database_client.js";
+import { askDatabaseAndWebThroughMcp } from "../mcp/mcp_client.js";
+import { clearSearchHistory, getSearchHistory, saveSearchHistory } from "../services/database_service.js";
 
 export const queryRouter = Router();
+
+queryRouter.get("/history", async (_request: Request, response: Response) => {
+  try {
+    const savedHistory = await getSearchHistory();
+    const history = savedHistory.map((entry) => {
+      const savedResponse = Array.isArray(entry.response)
+        ? { rows: entry.response }
+        : entry.response && typeof entry.response === "object"
+          ? entry.response
+          : {};
+      return {
+        id: entry.id,
+        question: entry.question,
+        ...savedResponse,
+        createdAt: entry.createdAt,
+      };
+    });
+    response.json({ history });
+  } catch (error) {
+    console.error("Could not load query history:", error);
+    response.status(500).json({ error: "Could not load search history from PostgreSQL." });
+  }
+});
+
+queryRouter.delete("/history", async (_request: Request, response: Response) => {
+  try {
+    await clearSearchHistory();
+    response.json({ cleared: true });
+  } catch (error) {
+    console.error("Could not clear query history:", error);
+    response.status(500).json({ error: "Could not clear search history in PostgreSQL." });
+  }
+});
 
 function publicErrorMessage(error: unknown): string {
   if (!error || typeof error !== "object") {
@@ -23,26 +57,26 @@ function publicErrorMessage(error: unknown): string {
     details.cause?.code === "EACCES" ||
     details.cause?.code === "ENETUNREACH"
   ) {
-    return "The backend cannot reach the Gemini API. ";
+    return "The backend cannot reach the OpenRouter API. ";
   }
 
   if (status === 401 || status === 403) {
-    return "Gemini rejected the API key. ";
+    return "OpenRouter rejected the API key. ";
   }
   if (status === 404) {
-    return "Gemini could not find model.";
+    return "OpenRouter could not find the configured model.";
   }
   if (status === 429) {
-    return "Gemini rate limit or quota reached.";
+    return "OpenRouter rate limit or quota reached.";
   }
   if (status === 503) {
-    return "Gemini is temporarily unavailable or overloaded.";
+    return "OpenRouter is temporarily unavailable or overloaded.";
   }
   if (status === 504) {
-    return "Gemini timed out while processing the request.";
+    return "OpenRouter timed out while processing the request.";
   }
   if (status === 500 || status === 502) {
-    return "Gemini is temporarily having trouble.";
+    return "OpenRouter is temporarily having trouble.";
   }
   if (details.code === "ECONNREFUSED" || details.code === "ENOTFOUND") {
     return "The database could not be reached. ";
@@ -74,9 +108,22 @@ queryRouter.post("/", async (request: Request, response: Response) => {
   }
 
   try {
-    const rows = await askDatabaseThroughMcp(question.trim());
+    const { answer, normalizedText } = await askDatabaseAndWebThroughMcp(question.trim());
+    const resultBody = { answer, normalizedText };
 
-    response.json({ rows });
+    try {
+      const savedEntry = await saveSearchHistory(question.trim(), resultBody);
+      const historyEntry = {
+        id: savedEntry.id,
+        question: savedEntry.question,
+        ...resultBody,
+        createdAt: savedEntry.createdAt,
+      };
+      response.json({ ...resultBody, historyEntry, historySaved: true });
+    } catch (historyError) {
+      console.error("Query succeeded but search history could not be saved:", historyError);
+      response.json({ ...resultBody, historySaved: false });
+    }
   } catch (error) {
     console.error("Query request failed:", error);
     if (error instanceof Error && error.message === "Irrelevant question") {

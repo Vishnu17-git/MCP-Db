@@ -18,8 +18,9 @@ export const env = {
     const port = Number(process.env.PORT );
     return port;
   })(),
-  geminiApiKey: required("GEMINI_API_KEY"),
-  geminiModel: process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite",
+  openRouterApiKey: required("OPENROUTER_API_KEY"),
+  openRouterModel: process.env.OPENROUTER_MODEL?.trim() || "cohere/north-mini-code:free",
+  openRouterBaseUrl: process.env.OPENROUTER_BASE_URL?.trim() || "https://openrouter.ai/api/v1",
   databaseUrl: required("DATABASE_URL"),
   typesenseHost: process.env.TYPESENSE_HOST?.trim() || "http://localhost:8108",
   typesenseApiKey: process.env.TYPESENSE_API_KEY?.trim() || "5002",
